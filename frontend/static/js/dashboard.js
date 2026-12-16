@@ -65,6 +65,10 @@ function criarColunaImpressora(nomeImpressora) {
                                         <span class="indice-label">Toner</span>
                                         <strong class="indice-valor" id="toner_${nomeImpressora}"></strong>
                                     </div>
+                                    <div class="indice-card indice-cilindro">
+                                        <span class="indice-label">Cilindro</span>
+                                        <strong class="indice-valor" id="cilindro_${nomeImpressora}"></strong>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -353,16 +357,16 @@ function atualizarAlertasProblemas(impressoras) {
         .join("");
 }
 
-function atualizarIndicadorToner(tonerEl, valor) {
-    if (!tonerEl) {
+function atualizarIndicadorSuprimento(elemento, valor, rotulo) {
+    if (!elemento) {
         return;
     }
 
-    const card = tonerEl.closest(".indice-toner");
+    const card = elemento.closest(".indice-card");
     const percentual = extrairPercentualToner(valor);
     const texto = valor === null || valor === undefined || valor === "" ? "N/A" : String(valor);
 
-    tonerEl.innerText = texto;
+    elemento.innerText = texto;
 
     if (!card) {
         return;
@@ -376,7 +380,7 @@ function atualizarIndicadorToner(tonerEl, valor) {
         "toner-desconhecido",
     );
     card.classList.add(obterClasseNivelToner(percentual));
-    card.title = percentual === null ? "Nivel de toner indisponivel" : `Nivel de toner: ${texto}`;
+    card.title = percentual === null ? `${rotulo} indisponivel` : `${rotulo}: ${texto}`;
 }
 
 function formatarTituloImpressora(valor, fallback = "Impressora") {
@@ -411,6 +415,7 @@ function preencherCampos(nomeImpressora, dataImpressora) {
         impressoes_dia: document.getElementById(`impressoes_dia_${nomeImpressora}`),
         impressoes_mes: document.getElementById(`impressoes_mes_${nomeImpressora}`),
         toner: document.getElementById(`toner_${nomeImpressora}`),
+        cilindro: document.getElementById(`cilindro_${nomeImpressora}`),
         scanner: document.getElementById(`scanner_${nomeImpressora}`),
     };
 
@@ -436,7 +441,8 @@ function preencherCampos(nomeImpressora, dataImpressora) {
     if (elements.copias) elements.copias.innerText = formatarNumeroPainel(dataImpressora.copias);
     if (elements.impressoes_dia) elements.impressoes_dia.innerText = formatarNumeroPainel(dataImpressora.impressoes_dia);
     if (elements.impressoes_mes) elements.impressoes_mes.innerText = formatarNumeroPainel(dataImpressora.impressoes_mes);
-    atualizarIndicadorToner(elements.toner, dataImpressora.toner);
+    atualizarIndicadorSuprimento(elements.toner, dataImpressora.toner, "Nivel de toner");
+    atualizarIndicadorSuprimento(elements.cilindro, dataImpressora.cilindro, "Vida restante do cilindro");
     if (elements.scanner) elements.scanner.innerText = dataImpressora.scanner || "N/A";
 }
 

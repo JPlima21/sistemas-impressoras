@@ -3,6 +3,8 @@ import time
 import traceback
 from datetime import date, datetime, time as time_type, timedelta
 
+from pyasn1.error import PyAsn1Error
+
 from config import (
     PRINTER_CACHE_PERSIST_INTERVAL_SECONDS,
     SNMP_OIDS,
@@ -1122,6 +1124,8 @@ class PrinterMonitorService:
         copias = snmp_get(engine, ip, community, SNMP_OIDS["copias"])
         toner_capacidade = snmp_get(engine, ip, community, SNMP_OIDS["toner_capacidade"])
         toner = snmp_get(engine, ip, community, SNMP_OIDS["toner"])
+        cilindro_maximo = snmp_get(engine, ip, community, SNMP_OIDS["cilindro_maximo"])
+        cilindro_desgaste = snmp_get(engine, ip, community, SNMP_OIDS["cilindro_desgaste"])
         status = snmp_get(engine, ip, community, SNMP_OIDS["status"])
         scanner = snmp_get(engine, ip, community, SNMP_OIDS["scanner"])
         problemas = self._obter_alertas_impressora(engine, ip, community)
@@ -1144,6 +1148,17 @@ class PrinterMonitorService:
         )
 
         toner = self._calcular_percentual_toner(toner, toner_capacidade)
+
+        cilindro_percentual = None
+        try:
+            maximo = int(str(cilindro_maximo))
+            desgaste = int(str(cilindro_desgaste))
+        except (TypeError, ValueError, PyAsn1Error):
+            pass
+        else:
+            if maximo > 0 and 0 <= desgaste <= maximo:
+                cilindro_percentual = round(100 * (maximo - desgaste) / maximo)
+
         total_impressoes = int(total_impressoes) if total_impressoes is not None else None
         impressoes = int(impressoes) if impressoes is not None else None
         copias = int(copias) if copias is not None else None
@@ -1208,6 +1223,7 @@ class PrinterMonitorService:
             "impressoes_dia": impressoes_dia,
             "impressoes_mes": impressoes_mes,
             "toner": f"{toner}%" if toner is not None else "N/A",
+            "cilindro": f"{cilindro_percentual}%" if cilindro_percentual is not None else "N/A",
             "status": str(status),
             "problemas": problemas,
             "uptime": f"{days} Dias / {hours} Horas / {minutes} Minutos",
