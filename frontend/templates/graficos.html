@@ -93,8 +93,8 @@
                         <span>Copias</span>
                     </label>
 
-                    <button type="button" id="botao-relatorio-mensal" class="chart-report-button">
-                        Imprimir relatorio mensal
+                    <button type="button" id="abrir-relatorio" class="chart-report-button" aria-haspopup="dialog" aria-controls="dialog-relatorio">
+                        Imprimir relatório
                     </button>
 
                     <div class="chart-tabs" role="tablist" aria-label="Visualizacoes de impressoes">
@@ -246,6 +246,38 @@
             </div>
         </article>
     </section>
+
+    <dialog id="dialog-relatorio" aria-labelledby="titulo-relatorio">
+        <div class="report-dialog-header">
+            <h2 id="titulo-relatorio">Imprimir relatório</h2>
+            <button type="button" id="fechar-relatorio" class="chart-report-button">Fechar</button>
+        </div>
+        <label class="chart-period-control">
+            <span>Tipo de relatório</span>
+            <select id="tipo-relatorio" class="chart-period-select" autofocus>
+                <option value="periodo">Por período</option>
+                <option value="mes">Por mês</option>
+            </select>
+        </label>
+        <form id="form-relatorio-periodo" class="report-dialog-fields">
+            <label class="chart-period-control">
+                <span>Data inicial</span>
+                <input class="chart-period-input" type="date" name="data_inicio" required>
+            </label>
+            <label class="chart-period-control">
+                <span>Data final</span>
+                <input class="chart-period-input" type="date" name="data_fim" required>
+            </label>
+            <button type="submit" class="chart-report-button">Imprimir por período</button>
+        </form>
+        <form id="form-relatorio-mensal" class="report-dialog-fields" hidden>
+            <label class="chart-period-control">
+                <span>Mês</span>
+                <select id="relatorio-mes" name="mes" class="chart-period-select" required></select>
+            </label>
+            <button type="submit" id="botao-relatorio-mensal" class="chart-report-button" disabled>Imprimir por mês</button>
+        </form>
+    </dialog>
 
     <div id="modal-usuarios-impressora" class="user-jobs-modal" hidden>
         <div class="user-jobs-modal-backdrop" data-printer-users-close></div>

@@ -1271,8 +1271,7 @@ function montarLinhaCotaMensal(rotulo, utilizado, limite, valorExcedente) {
     `;
 }
 
-async function imprimirRelatorioMensal() {
-    const mesSelecionado = document.getElementById("filtro-data-mes")?.value || obterMesAtualIso();
+async function imprimirRelatorioMensal(mesSelecionado) {
     const itens = obterItensRelatorioMensal(mesSelecionado);
     const totalMes = itens.reduce((total, item) => total + Number(item.impressoes_mes || 0), 0);
     const valorTotalMes = itens.reduce(
@@ -2279,6 +2278,8 @@ function inicializarFiltrosPeriodo() {
 
     popularFiltroPeriodo("filtro-data-dia", datasDisponiveis, formatarDataFiltroHistorico, obterDataAtualIso());
     popularFiltroPeriodo("filtro-data-mes", mesesOrdenados, formatarMesIso, obterMesAtualIso());
+    const mesRelatorio = popularFiltroPeriodo("relatorio-mes", mesesOrdenados, formatarMesIso, obterMesAtualIso());
+    document.getElementById("botao-relatorio-mensal").disabled = !mesRelatorio;
     popularFiltroPeriodo("filtro-usuarios-mes", mesesUsuariosOrdenados, formatarMesIso, obterMesAtualIso());
     popularFiltroPeriodo("filtro-linha-dia", datasLinhaDisponiveis, formatarDataIso, obterDataAtualIso());
     popularFiltroPeriodo("filtro-linha-mes", mesesLinhaDisponiveis, formatarMesIso, obterMesAtualIso());
@@ -2320,7 +2321,6 @@ function inicializarFiltrosPeriodo() {
         filtroLinhaMes.dataset.bound = "true";
     }
 
-    const botaoRelatorioMensal = document.getElementById("botao-relatorio-mensal");
     const alternarBarraCopias = document.getElementById("alternar-barra-copias");
 
     if (alternarBarraCopias && !alternarBarraCopias.dataset.bound) {
@@ -2335,11 +2335,6 @@ function inicializarFiltrosPeriodo() {
             renderizarGraficosPorPeriodo();
         });
         alternarBarraCopias.dataset.bound = "true";
-    }
-
-    if (botaoRelatorioMensal && !botaoRelatorioMensal.dataset.bound) {
-        botaoRelatorioMensal.addEventListener("click", imprimirRelatorioMensal);
-        botaoRelatorioMensal.dataset.bound = "true";
     }
 }
 
@@ -2551,4 +2546,136 @@ window.addEventListener("resize", () => {
     resizeTimeoutId = window.setTimeout(renderizarGraficosPorPeriodo, 120);
 });
 
+function agregarImpressoesPeriodo(inicio, fim, dias) {
+    const totais = new Map();
+    dias.forEach((valores, data) => {
+        if (data < inicio || data > fim) {
+            return;
+        }
+
+        valores.forEach((valor, id) => {
+            totais.set(id, (totais.get(id) || 0) + valor);
+        });
+    });
+    return totais;
+}
+
+async function imprimirRelatorioPeriodo(evento) {
+    evento.preventDefault();
+    const inicio = evento.currentTarget.elements.data_inicio.value;
+    const fim = evento.currentTarget.elements.data_fim.value;
+    if (!inicio || !fim || inicio > fim) {
+        alert("A data inicial deve ser anterior ou igual à data final.");
+        return;
+    }
+
+    const hoje = obterDataAtualIso();
+    const incluiHoje = inicio <= hoje && hoje <= fim;
+    const janela = window.open("", "_blank", "width=1100,height=800");
+    if (!janela) {
+        alert("Permita a abertura da janela de impressão no navegador.");
+        return;
+    }
+    janela.document.write('<meta charset="UTF-8"><p>Preparando relatório…</p>');
+
+    let dias;
+    let impressoras;
+    try {
+        const [historico, atuais] = await Promise.all([
+            buscarJson("/api/historico"),
+            incluiHoje ? buscarJson("/api") : [],
+        ]);
+        dias = construirMapaHistoricoDiario(
+            normalizarHistorico(normalizarListaApi(historico, "historico"))
+                .filter((item) => !item.impressora.endsWith("__copias")),
+        );
+        impressoras = normalizarListaApi(atuais, "impressoras")
+            .map(normalizarImpressora)
+            .filter((item) => item.id && !item.id.endsWith("__copias"));
+    } catch (error) {
+        janela.close();
+        alert("Não foi possível carregar os dados do relatório. Tente novamente.");
+        console.error("Erro ao carregar o relatório por período:", error);
+        return;
+    }
+    if (janela.closed) {
+        return;
+    }
+
+    const valoresHoje = dias.get(hoje) || new Map();
+    const rotulos = new Map(graficosState.rotulosImpressoras);
+    impressoras.forEach(({ id, nome, impressoes_dia }) => {
+        valoresHoje.set(id, Math.max(valoresHoje.get(id) || 0, impressoes_dia));
+        rotulos.set(id, nome);
+    });
+    if (impressoras.length) {
+        dias.set(hoje, valoresHoje);
+    }
+
+    const totais = agregarImpressoesPeriodo(inicio, fim, dias);
+    const itens = ordenarItensGraficoPorValor(
+        [...totais].map(([id, total]) => ({ id, nome: rotulos.get(id) || id, total })),
+        "total",
+    );
+    const total = itens.reduce((soma, item) => soma + item.total, 0);
+    const linhas = itens.map((item) => `
+        <tr>
+            <td>${escaparHtml(item.nome)}</td>
+            <td>${formatarNumero(item.total)}</td>
+        </tr>`).join("");
+    janela.document.open();
+    janela.document.write(`
+        <!doctype html>
+        <html lang="pt-BR">
+        <head>
+            <meta charset="UTF-8">
+            <title>Relatório de impressões por período</title>
+            <style>
+                @page { size: A4; margin: 15mm; }
+                body { font-family: Arial, sans-serif; }
+                table { width: 100%; border-collapse: collapse; }
+                td, th { border: 1px solid #aaa; padding: 8px; text-align: left; }
+                tr { break-inside: avoid; }
+                td:last-child, th:last-child { text-align: right; }
+            </style>
+        </head>
+        <body>
+            <h1>Relatório de impressões por período</h1>
+            <p>${escaparHtml(formatarDataIso(inicio))} a ${escaparHtml(formatarDataIso(fim))}</p>
+            <table>
+                <thead><tr><th scope="col">Impressora</th><th scope="col">Impressões</th></tr></thead>
+                <tbody>${linhas || '<tr><td colspan="2">Nenhum registro disponível no período.</td></tr>'}</tbody>
+                <tfoot><tr><th>Total geral</th><th>${formatarNumero(total)}</th></tr></tfoot>
+            </table>
+            <p>Dados dos contadores diários de impressão disponíveis no período.</p>
+            ${incluiHoje ? "<p>O dia atual apresenta dados parciais.</p>" : ""}
+        </body>
+        </html>
+    `);
+    janela.document.close();
+    janela.focus();
+    janela.print();
+}
+
+const dialogRelatorio = document.getElementById("dialog-relatorio");
+const formRelatorioPeriodo = document.getElementById("form-relatorio-periodo");
+const formRelatorioMensal = document.getElementById("form-relatorio-mensal");
+document.getElementById("abrir-relatorio")?.addEventListener("click", () => {
+    const mesGrafico = document.getElementById("filtro-data-mes").value;
+    if (mesGrafico) {
+        formRelatorioMensal.elements.mes.value = mesGrafico;
+    }
+    dialogRelatorio.showModal();
+});
+document.getElementById("fechar-relatorio")?.addEventListener("click", () => dialogRelatorio.close());
+document.getElementById("tipo-relatorio")?.addEventListener("change", (event) => {
+    const mensal = event.target.value === "mes";
+    formRelatorioPeriodo.hidden = mensal;
+    formRelatorioMensal.hidden = !mensal;
+});
+formRelatorioPeriodo?.addEventListener("submit", imprimirRelatorioPeriodo);
+formRelatorioMensal?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    return imprimirRelatorioMensal(formRelatorioMensal.elements.mes.value);
+});
 carregarGraficos().finally(iniciarAtualizacaoGraficos);

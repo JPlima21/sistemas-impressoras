@@ -719,3 +719,56 @@
     cursor: not-allowed;
     opacity: 0.45;
 }
+
+#dialog-relatorio {
+    color-scheme: dark;
+    width: min(28rem, calc(100vw - 2rem));
+    box-sizing: border-box;
+    max-height: calc(100dvh - 2rem);
+    overflow: auto;
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    border-radius: 14px;
+    padding: clamp(16px, 4vw, 24px);
+    background: #111827;
+    color: #f8fafc;
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.42);
+}
+
+#dialog-relatorio::backdrop {
+    background: rgba(2, 6, 23, 0.72);
+}
+
+.report-dialog-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.report-dialog-header h2 {
+    margin: 0;
+    font-size: 18px;
+}
+
+#dialog-relatorio .report-dialog-header button {
+    width: auto;
+    flex-shrink: 0;
+    border-color: rgba(148, 163, 184, 0.22);
+    background: transparent;
+}
+
+.report-dialog-fields:not([hidden]) {
+    display: grid;
+    gap: 12px;
+    margin-top: 12px;
+}
+
+#dialog-relatorio .chart-period-control {
+    min-width: 0;
+}
+
+#dialog-relatorio .chart-report-button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
