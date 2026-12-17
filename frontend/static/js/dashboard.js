@@ -461,20 +461,38 @@ function atualizarResumo(impressoras) {
     if (offlineEl) offlineEl.innerText = offline;
 }
 
-function ordenarImpressoras(impressoras) {
-    return Object.entries(impressoras)
-        .sort(([, dadosA], [, dadosB]) => Number(Boolean(dadosB.online)) - Number(Boolean(dadosA.online)))
-        .map(([nomeImpressora]) => nomeImpressora);
+function menorNivelSuprimentoBaixo(dados) {
+    const niveis = [dados.toner, dados.cilindro]
+        .map(extrairPercentualToner)
+        .filter((nivel) => nivel !== null && nivel >= 0 && nivel <= 100)
+        .filter((nivel) => ["toner-critico", "toner-baixo"].includes(obterClasseNivelToner(nivel)));
+    return Math.min(...niveis);
 }
 
-// Mantem o container sincronizado com as impressoras e coloca as online primeiro
+function ordenarImpressoras(impressoras, priorizarSuprimentos) {
+    return Object.entries(impressoras)
+        .map(([id, dados]) => ({
+            id,
+            online: Boolean(dados.online),
+            nivel: priorizarSuprimentos ? menorNivelSuprimentoBaixo(dados) : Infinity,
+        }))
+        .sort((a, b) => {
+            if (a.nivel !== b.nivel) {
+                return a.nivel - b.nivel;
+            }
+            return Number(b.online) - Number(a.online);
+        })
+        .map(({ id }) => id);
+}
+
+// Mantem os cards na ordem selecionada, preservando a prioridade online nos empates.
 function sincronizarContainer(container, impressoras) {
     if (!container.dataset.initialized) {
         container.innerHTML = "";
         container.dataset.initialized = "true";
     }
 
-    const nomesOrdenados = ordenarImpressoras(impressoras);
+    const nomesOrdenados = ordenarImpressoras(impressoras, checkboxPriorizarSuprimentos?.checked === true);
     const nomesAtuais = new Set(Object.keys(impressoras));
 
     for (const coluna of container.querySelectorAll(".printer-column")) {
@@ -483,7 +501,7 @@ function sincronizarContainer(container, impressoras) {
         }
     }
 
-    for (const nomeImpressora of nomesOrdenados) {
+    nomesOrdenados.forEach((nomeImpressora, indice) => {
         let coluna = container.querySelector(`[data-printer-id="${nomeImpressora}"]`);
 
         if (!coluna) {
@@ -491,9 +509,15 @@ function sincronizarContainer(container, impressoras) {
             coluna = container.querySelector(`[data-printer-id="${nomeImpressora}"]`);
         }
 
-        container.appendChild(coluna);
-    }
+        const destino = container.children[indice];
+        if (coluna !== destino) {
+            container.insertBefore(coluna, destino);
+        }
+    });
 }
+
+let ultimasImpressoras;
+const checkboxPriorizarSuprimentos = document.getElementById("priorizar-suprimentos");
 
 // Funcao principal para atualizar os dados das impressoras
 async function atualizar() {
@@ -502,6 +526,7 @@ async function atualizar() {
         const data = await res.json();
         const impressoras = data.impressoras || {};
         const container = document.getElementById("content-container");
+        ultimasImpressoras = impressoras;
 
         atualizarResumo(impressoras);
         atualizarAlertasToner(impressoras);
@@ -517,6 +542,12 @@ async function atualizar() {
         console.error("Erro ao buscar dados:", error);
     }
 }
+
+checkboxPriorizarSuprimentos?.addEventListener("change", () => {
+    if (ultimasImpressoras) {
+        sincronizarContainer(document.getElementById("content-container"), ultimasImpressoras);
+    }
+});
 
 // Atualiza a cada 10 segundos
 setInterval(atualizar, 10000);

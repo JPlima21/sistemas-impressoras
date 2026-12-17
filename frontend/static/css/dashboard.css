@@ -27,6 +27,35 @@
     margin-bottom: 0;
 }
 
+.printer-sort {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin-bottom: 12px;
+    color: #cbd5e1;
+    font-size: 13px;
+}
+
+.printer-sort-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 38px;
+    padding: 7px 12px;
+    border: 1px solid rgba(148, 163, 184, 0.32);
+    border-radius: 8px;
+    background: #1e293b;
+    color: #f8fafc;
+    cursor: pointer;
+}
+
+.printer-sort-toggle input {
+    width: 16px;
+    height: 16px;
+    accent-color: #38bdf8;
+}
+
 .card-recursos {
     background:
         linear-gradient(145deg, rgba(39, 86, 122, 0.98) 0%, rgba(25, 58, 85, 0.98) 100%);
