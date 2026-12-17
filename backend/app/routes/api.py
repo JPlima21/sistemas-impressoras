@@ -140,6 +140,8 @@ def create_api_blueprint(monitor_service, printer_config_service):
     # Cadastra uma nova impressora, inicia o monitoramento e salva a configuração no banco
     @api_bp.route("/api/impressoras", methods=["POST"])
     def api_adicionar_impressora():
+        if not request.is_json:
+            return jsonify({"erro": "Envie o cadastro como JSON ou habilite JavaScript no navegador."}), 415
         dados = request.get_json(silent=True) or {}
 
         try:

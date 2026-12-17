@@ -2,7 +2,7 @@ import hmac
 import os
 from pathlib import Path
 
-from flask import Flask, Response, request
+from flask import Flask, Response, jsonify, request
 
 from config import (
     CORS_ORIGINS,
@@ -33,8 +33,8 @@ def _auth_configurada():
 
 
 def _resposta_auth_requerida():
-    return Response(
-        "Autenticacao requerida.",
+    return (
+        jsonify({"erro": "Autenticacao requerida."}),
         401,
         {"WWW-Authenticate": 'Basic realm="Monitor de Impressoras"'},
     )
@@ -82,21 +82,21 @@ def _registrar_autenticacao_basica(app):
         if request.method == "OPTIONS":
             return None
 
-        if not request.path.startswith("/api"):
+        if request.path != "/api" and not request.path.startswith("/api/"):
             return None
 
         if request.endpoint == "static" or not _auth_configurada():
             return None
 
         auth = request.authorization
-        if not auth:
+        if not auth or auth.type.lower() != "basic":
             return _resposta_auth_requerida()
 
         usuario = _obter_usuario_auth()
         senha = _obter_senha_auth()
 
-        usuario_ok = hmac.compare_digest(auth.username or "", usuario)
-        senha_ok = hmac.compare_digest(auth.password or "", senha)
+        usuario_ok = hmac.compare_digest((auth.username or "").encode(), usuario.encode())
+        senha_ok = hmac.compare_digest((auth.password or "").encode(), senha.encode())
 
         if not usuario_ok or not senha_ok:
             return _resposta_auth_requerida()
@@ -125,6 +125,7 @@ def create_app():
         return {"system_version": system_version}
 
     _registrar_cors(app)
+    _registrar_autenticacao_basica(app)
     armazenamento_mariadb = None
     inicializar_banco(armazenamento_mariadb)
     printer_config_service = PrinterConfigService(armazenamento_mariadb)

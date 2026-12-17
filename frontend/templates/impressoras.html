@@ -46,7 +46,7 @@
                 </div>
             </div>
 
-            <form id="form-impressora" class="printer-form">
+            <form id="form-impressora" class="printer-form" method="post" action="/api/impressoras">
                 <div class="form-grid">
                     <div class="form-field">
                         <label for="printer-ip">IP</label>
@@ -75,7 +75,7 @@
                 </div>
 
                 <div class="form-actions">
-                    <button type="submit" class="button-primary" id="submit-impressora">Adicionar impressora</button>
+                    <button type="submit" class="button-primary" id="submit-impressora" disabled>Adicionar impressora</button>
                 </div>
 
                 <p id="form-feedback" class="form-feedback" aria-live="polite"></p>

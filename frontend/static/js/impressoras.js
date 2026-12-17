@@ -284,6 +284,14 @@ async function excluirImpressora(impressoraId) {
 }
 
 async function inicializarPagina() {
+    const form = document.getElementById("form-impressora");
+    const submit = document.getElementById("submit-impressora");
+    if (form && submit && !form.dataset.bound) {
+        form.addEventListener("submit", salvarNovaImpressora);
+        form.dataset.bound = "true";
+        submit.disabled = false;
+    }
+
     carregarStatusScript();
 
     try {
@@ -291,12 +299,6 @@ async function inicializarPagina() {
     } catch (error) {
         definirFeedback("Nao foi possivel carregar a lista de impressoras.", "error");
         renderizarListaImpressoras([]);
-    }
-
-    const form = document.getElementById("form-impressora");
-    if (form && !form.dataset.bound) {
-        form.addEventListener("submit", salvarNovaImpressora);
-        form.dataset.bound = "true";
     }
 
     const lista = document.getElementById("lista-impressoras");
