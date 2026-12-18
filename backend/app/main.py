@@ -125,7 +125,6 @@ def create_app():
         return {"system_version": system_version}
 
     _registrar_cors(app)
-    _registrar_autenticacao_basica(app)
     armazenamento_mariadb = None
     inicializar_banco(armazenamento_mariadb)
     printer_config_service = PrinterConfigService(armazenamento_mariadb)
