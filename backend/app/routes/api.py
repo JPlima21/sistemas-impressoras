@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 from flask import Blueprint, current_app, jsonify, request
 
@@ -321,24 +321,8 @@ def create_api_blueprint(monitor_service, printer_config_service):
             }
         )
 
-    # Retorna o ranking mensal de usuarios e identifica a impressora principal por porta.
-    @api_bp.route("/api/relatorios/mensal/usuarios")
-    def api_relatorio_mensal_usuarios():
-        mes = str(request.args.get("mes") or "").strip()
-
-        try:
-            inicio = datetime.strptime(mes, "%Y-%m")
-        except ValueError:
-            return jsonify({"erro": "Informe o mes no formato YYYY-MM."}), 400
-
-        if inicio.strftime("%Y-%m") != mes:
-            return jsonify({"erro": "Informe o mes no formato YYYY-MM."}), 400
-
-        fim = (
-            inicio.replace(year=inicio.year + 1, month=1)
-            if inicio.month == 12
-            else inicio.replace(month=inicio.month + 1)
-        )
+    # Agrupa todos os eventos no intervalo e identifica a impressora principal por porta.
+    def montar_ranking_usuarios(inicio, fim):
         registros = resumir_impressoes_usuarios_por_porta(
             None,
             {
@@ -387,7 +371,43 @@ def create_api_blueprint(monitor_service, printer_config_service):
         for item in ranking:
             item.pop("paginas_impressora_principal", None)
 
-        return jsonify({"mes": mes, "usuarios": ranking})
+        return ranking
+
+    @api_bp.route("/api/relatorios/mensal/usuarios")
+    def api_relatorio_mensal_usuarios():
+        mes = str(request.args.get("mes") or "").strip()
+        try:
+            inicio = datetime.strptime(mes, "%Y-%m")
+            if inicio.strftime("%Y-%m") != mes:
+                raise ValueError()
+            fim = (
+                inicio.replace(year=inicio.year + 1, month=1)
+                if inicio.month == 12
+                else inicio.replace(month=inicio.month + 1)
+            )
+        except (ValueError, OverflowError):
+            return jsonify({"erro": "Informe o mes no formato YYYY-MM."}), 400
+
+        return jsonify({"mes": mes, "usuarios": montar_ranking_usuarios(inicio, fim)})
+
+    @api_bp.route("/api/relatorios/periodo/usuarios")
+    def api_relatorio_periodo_usuarios():
+        data_inicio = request.args.get("data_inicio", "")
+        data_fim = request.args.get("data_fim", "")
+        try:
+            inicio = date.fromisoformat(data_inicio)
+            ultimo_dia = date.fromisoformat(data_fim)
+            if inicio.isoformat() != data_inicio or ultimo_dia.isoformat() != data_fim or inicio > ultimo_dia:
+                raise ValueError()
+            fim = ultimo_dia + timedelta(days=1)
+        except (ValueError, OverflowError):
+            return jsonify({"erro": "Informe um intervalo de datas valido no formato YYYY-MM-DD."}), 400
+
+        return jsonify({
+            "data_inicio": data_inicio,
+            "data_fim": data_fim,
+            "usuarios": montar_ranking_usuarios(inicio, fim),
+        })
 
     # Retorna informações internas para diagnosticar o estado do monitor e do histórico
     @api_bp.route("/api/debug/historico")

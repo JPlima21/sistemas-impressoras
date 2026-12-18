@@ -1213,15 +1213,18 @@ function obterRegistrosDoMes(mesSelecionado) {
 }
 
 function montarLinhasResumoMensal(itens) {
+    if (!itens.length) {
+        return '<tr><td colspan="4" class="empty">Nenhum registro disponível no período.</td></tr>';
+    }
     const itensOrdenados = [...itens].sort((a, b) => Number(b.impressoes_mes || 0) - Number(a.impressoes_mes || 0));
 
     return itensOrdenados
         .map((item) => `
             <tr>
                 <td>${escaparHtml(item.nome || item.id)}</td>
-                <td class="number">${formatarMoeda(item.token_valor)}</td>
+                <td class="number">${item.token_valor === null ? "—" : formatarMoeda(item.token_valor)}</td>
                 <td class="number">${formatarNumero(item.impressoes_mes)}</td>
-                <td class="number">${formatarMoeda(Number(item.impressoes_mes || 0) * Number(item.token_valor || 0))}</td>
+                <td class="number">${item.token_valor === null ? "—" : formatarMoeda(Number(item.impressoes_mes || 0) * Number(item.token_valor || 0))}</td>
             </tr>
         `)
         .join("");
@@ -1256,7 +1259,7 @@ function montarLinhasRankingUsuarios(usuarios) {
 function montarLinhaCotaMensal(rotulo, utilizado, limite, valorExcedente) {
     const percentual = limite ? (utilizado / limite) * 100 : 0;
     const excedente = Math.max(utilizado - limite, 0);
-    const excedenteTexto = excedente > 0
+    const excedenteTexto = valorExcedente === null ? "—" : excedente > 0
         ? `${formatarNumero(excedente)} (${formatarMoeda(valorExcedente)})`
         : "0";
 
@@ -1271,39 +1274,67 @@ function montarLinhaCotaMensal(rotulo, utilizado, limite, valorExcedente) {
     `;
 }
 
+function montarLinhasCotaRelatorio(itens, prefixo = "", apurarExcedente = true) {
+    const totais = calcularTotaisCotaMensal(itens);
+    return [
+        montarLinhaCotaMensal(prefixo + "Preto e branco", totais.pb, 93000, apurarExcedente ? Math.max(totais.pb - 93000, 0) * 0.04 : null),
+        montarLinhaCotaMensal(prefixo + "Colorida", totais.colorida, 1000, apurarExcedente ? Math.max(totais.colorida - 1000, 0) * 0.5 : null),
+    ].join("");
+}
+
 async function imprimirRelatorioMensal(mesSelecionado) {
+    const janela = window.open("", "_blank", "width=1100,height=800");
+    if (!janela) {
+        alert("Não foi possível abrir a janela de impressão.");
+        return;
+    }
     const itens = obterItensRelatorioMensal(mesSelecionado);
-    const totalMes = itens.reduce((total, item) => total + Number(item.impressoes_mes || 0), 0);
-    const valorTotalMes = itens.reduce(
+    await imprimirRelatorioImpressoes(janela, {
+        itens,
+        rotuloPeriodo: formatarMesIso(mesSelecionado),
+        status: mesSelecionado === obterMesAtualIso() ? "RELATÓRIO PARCIAL" : "MÊS FECHADO",
+        linhasCota: montarLinhasCotaRelatorio(itens),
+        urlUsuarios: `/api/relatorios/mensal/usuarios?mes=${encodeURIComponent(mesSelecionado)}`,
+    });
+}
+
+async function imprimirRelatorioImpressoes(janela, { itens, rotuloPeriodo, status, linhasCota, urlUsuarios, porPeriodo = false }) {
+    const titulo = porPeriodo ? "Relatório de impressões por período" : "Relatorio mensal de impressoes";
+    const campoPeriodo = porPeriodo ? "Período" : "Competencia";
+    const rotuloImpressoes = porPeriodo ? "Impressões no período" : "Impressoes no mes";
+    const colunaImpressoes = porPeriodo ? "Total de impressões no período" : "Total de impressoes no mes";
+    const totalImpressoes = itens.reduce((total, item) => total + Number(item.impressoes_mes || 0), 0);
+    const valorTotal = itens.reduce(
         (total, item) => total + Number(item.impressoes_mes || 0) * Number(item.token_valor || 0),
         0,
     );
-    const totaisCota = calcularTotaisCotaMensal(itens);
-    const linhasCotaMensal = [
-        montarLinhaCotaMensal("Preto e branco", totaisCota.pb, 93000, Math.max(totaisCota.pb - 93000, 0) * 0.04),
-        montarLinhaCotaMensal("Colorida", totaisCota.colorida, 1000, Math.max(totaisCota.colorida - 1000, 0) * 0.5),
-    ].join("");
+    const possuiTarifaAusente = itens.some((item) => item.token_valor === null);
+    const todasTarifasAusentes = itens.length > 0 && itens.every((item) => item.token_valor === null);
+    const valorTotalTexto = todasTarifasAusentes ? "—" : formatarMoeda(valorTotal);
+    const rotuloValor = porPeriodo
+        ? (possuiTarifaAusente ? "Valor estimado parcial" : "Valor estimado")
+        : "Valor total";
     const emitidoEm = new Intl.DateTimeFormat("pt-BR", {
         dateStyle: "short",
         timeStyle: "short",
     }).format(new Date());
     const versao = document.querySelector('meta[name="system-version"]')?.content || "desconhecida";
-    const relatorioParcial = mesSelecionado === obterMesAtualIso();
-    const janela = window.open("", "_blank", "width=1100,height=800");
+    janela.document.open();
+    janela.document.write("<meta charset='UTF-8'><p style='font-family:Arial;padding:24px'>Preparando relatório…</p>");
 
-    if (!janela) {
-        alert("Nao foi possivel abrir a janela de impressao.");
-        return;
+    let usuarios;
+    try {
+        const payload = await buscarJson(urlUsuarios);
+        if (!Array.isArray(payload?.usuarios)) {
+            throw new Error("Resposta inválida do ranking de usuários.");
+        }
+        usuarios = payload.usuarios;
+    } catch (error) {
+        console.error("Erro ao carregar ranking de usuarios:", error);
     }
 
-    janela.document.write("<p style='font-family:Arial;padding:24px'>Preparando relatorio mensal...</p>");
-
-    let usuarios = [];
-    try {
-        const payload = await buscarJson(`/api/relatorios/mensal/usuarios?mes=${encodeURIComponent(mesSelecionado)}`);
-        usuarios = normalizarListaApi(payload?.usuarios);
-    } catch (error) {
-        console.error("Erro ao carregar ranking mensal de usuarios:", error);
+    if (janela.closed) {
+        return;
     }
 
     janela.document.open();
@@ -1312,7 +1343,7 @@ async function imprimirRelatorioMensal(mesSelecionado) {
         <html lang="pt-br">
         <head>
             <meta charset="UTF-8">
-            <title>Relatorio mensal de impressoes</title>
+            <title>${titulo}</title>
             <style>
                 @page { size: A4; margin: 15mm; }
                 * { box-sizing: border-box; }
@@ -1329,6 +1360,7 @@ async function imprimirRelatorioMensal(mesSelecionado) {
                 .kpi strong { display: block; font-size: 19px; }
                 .kpi span { color: #64748b; font-size: 9px; text-transform: uppercase; }
                 table { width: 100%; border-collapse: collapse; font-size: 11px; }
+                tr { break-inside: avoid; }
                 th, td { border: 1px solid #cbd5e1; padding: 7px 8px; text-align: left; }
                 th { background: #0f172a; color: #fff; font-size: 10px; }
                 tbody tr:nth-child(even) { background: #f1f5f9; }
@@ -1344,40 +1376,43 @@ async function imprimirRelatorioMensal(mesSelecionado) {
             <section class="page">
                 <header>
                     <div>
-                        <h1>Relatorio mensal de impressoes</h1>
+                        <h1>${titulo}</h1>
                         <p class="subtitle">Resumo de producao e custos por impressora</p>
                     </div>
-                    <div class="meta"><b>Competencia</b><br>${escaparHtml(formatarMesIso(mesSelecionado))}<br><br><b>Emitido em</b><br>${escaparHtml(emitidoEm)}</div>
+                    <div class="meta"><b>${campoPeriodo}</b><br>${escaparHtml(rotuloPeriodo)}<br><br><b>Emitido em</b><br>${escaparHtml(emitidoEm)}</div>
                 </header>
-                <span class="status">${relatorioParcial ? "RELATORIO PARCIAL" : "MES FECHADO"}</span>
+                <span class="status">${escaparHtml(status)}</span>
                 <div class="kpis">
-                    <div class="kpi"><strong>${formatarNumero(totalMes)}</strong><span>Impressoes no mes</span></div>
+                    <div class="kpi"><strong>${formatarNumero(totalImpressoes)}</strong><span>${rotuloImpressoes}</span></div>
                     <div class="kpi"><strong>${formatarNumero(itens.length)}</strong><span>Impressoras</span></div>
-                    <div class="kpi"><strong>${formatarMoeda(valorTotalMes)}</strong><span>Valor total</span></div>
+                    <div class="kpi"><strong>${valorTotalTexto}</strong><span>${rotuloValor}</span></div>
                 </div>
-                <h2>Cota mensal</h2>
+                <h2>${porPeriodo ? "Cotas mensais no período" : "Cota mensal"}</h2>
                 <table>
                     <thead><tr><th>Tipo</th><th class="number">Utilizado</th><th class="number">Cota</th><th class="number">Percentual</th><th class="number">Excedente</th></tr></thead>
-                    <tbody>${linhasCotaMensal}</tbody>
+                    <tbody>${linhasCota}</tbody>
                 </table>
+                ${porPeriodo ? '<p class="note">Consumo registrado no intervalo, agrupado por mês. Cada percentual usa a cota mensal integral. O excedente só é apurado quando o mês inteiro está incluído e encerrado.</p>' : ""}
                 <h2>Resumo por impressora</h2>
                 <table>
-                    <thead><tr><th>Impressora</th><th class="number">Valor unitario</th><th class="number">Total de impressoes no mes</th><th class="number">Valor total</th></tr></thead>
+                    <thead><tr><th>Impressora</th><th class="number">Valor unitario</th><th class="number">${colunaImpressoes}</th><th class="number">${porPeriodo ? "Valor estimado" : "Valor total"}</th></tr></thead>
                     <tbody>${montarLinhasResumoMensal(itens)}</tbody>
-                    <tfoot><tr><td>TOTAL</td><td class="number">-</td><td class="number">${formatarNumero(totalMes)}</td><td class="number">${formatarMoeda(valorTotalMes)}</td></tr></tfoot>
+                    <tfoot><tr><td>TOTAL</td><td class="number">-</td><td class="number">${formatarNumero(totalImpressoes)}</td><td class="number">${valorTotalTexto}</td></tr></tfoot>
                 </table>
-                <div class="footer">Monitor de Impressoras • v${escaparHtml(versao)} • Dados do contador mensal das impressoras</div>
+                ${porPeriodo ? '<p class="note">Custos estimados com base nas tarifas atualmente cadastradas. Os totais de páginas incluem todos os registros disponíveis.</p>' : ""}
+                ${possuiTarifaAusente ? '<p class="note">— indica tarifa indisponível. O valor estimado considera apenas impressoras com tarifa conhecida.</p>' : ""}
+                <div class="footer">Monitor de Impressoras • v${escaparHtml(versao)} • ${porPeriodo ? "Dados dos contadores diários das impressoras" : "Dados do contador mensal das impressoras"}</div>
             </section>
 
             <section class="page page-break">
                 <header>
                     <div><h1>Detalhamento de utilizacao</h1><p class="subtitle">Dados agrupados por usuario e periodo</p></div>
-                    <div class="meta"><b>Competencia</b><br>${escaparHtml(formatarMesIso(mesSelecionado))}</div>
+                    <div class="meta"><b>${campoPeriodo}</b><br>${escaparHtml(rotuloPeriodo)}</div>
                 </header>
                 <h2>Ranking de usuarios</h2>
                 <table>
                     <thead><tr><th>Usuario</th><th class="number">Trabalhos</th><th class="number">Paginas</th><th class="number">Media/job</th><th>Impressora principal</th><th class="number">Participacao</th></tr></thead>
-                    <tbody>${montarLinhasRankingUsuarios(usuarios)}</tbody>
+                    <tbody>${usuarios ? montarLinhasRankingUsuarios(usuarios) : '<tr><td colspan="6" class="empty">Não foi possível consultar o ranking de usuários.</td></tr>'}</tbody>
                 </table>
                 <p class="note">A participacao representa o percentual de paginas do usuario em relacao ao total registrado no periodo.</p>
                 <div class="footer">Monitor de Impressoras • v${escaparHtml(versao)} • Ranking limitado aos 10 usuarios com maior volume</div>
@@ -2583,7 +2618,7 @@ async function imprimirRelatorioPeriodo(evento) {
     try {
         const [historico, atuais] = await Promise.all([
             buscarJson("/api/historico"),
-            incluiHoje ? buscarJson("/api") : [],
+            buscarJson("/api"),
         ]);
         dias = construirMapaHistoricoDiario(
             normalizarHistorico(normalizarListaApi(historico, "historico"))
@@ -2603,58 +2638,46 @@ async function imprimirRelatorioPeriodo(evento) {
     }
 
     const valoresHoje = dias.get(hoje) || new Map();
-    const rotulos = new Map(graficosState.rotulosImpressoras);
-    impressoras.forEach(({ id, nome, impressoes_dia }) => {
-        valoresHoje.set(id, Math.max(valoresHoje.get(id) || 0, impressoes_dia));
-        rotulos.set(id, nome);
-    });
-    if (impressoras.length) {
+    if (incluiHoje && impressoras.length) {
+        impressoras.forEach(({ id, impressoes_dia }) => {
+            valoresHoje.set(id, Math.max(valoresHoje.get(id) || 0, impressoes_dia));
+        });
         dias.set(hoje, valoresHoje);
     }
 
+    const configuracoes = new Map(impressoras.map((item) => [item.id, item]));
     const totais = agregarImpressoesPeriodo(inicio, fim, dias);
-    const itens = ordenarItensGraficoPorValor(
-        [...totais].map(([id, total]) => ({ id, nome: rotulos.get(id) || id, total })),
-        "total",
-    );
-    const total = itens.reduce((soma, item) => soma + item.total, 0);
-    const linhas = itens.map((item) => `
-        <tr>
-            <td>${escaparHtml(item.nome)}</td>
-            <td>${formatarNumero(item.total)}</td>
-        </tr>`).join("");
-    janela.document.open();
-    janela.document.write(`
-        <!doctype html>
-        <html lang="pt-BR">
-        <head>
-            <meta charset="UTF-8">
-            <title>Relatório de impressões por período</title>
-            <style>
-                @page { size: A4; margin: 15mm; }
-                body { font-family: Arial, sans-serif; }
-                table { width: 100%; border-collapse: collapse; }
-                td, th { border: 1px solid #aaa; padding: 8px; text-align: left; }
-                tr { break-inside: avoid; }
-                td:last-child, th:last-child { text-align: right; }
-            </style>
-        </head>
-        <body>
-            <h1>Relatório de impressões por período</h1>
-            <p>${escaparHtml(formatarDataIso(inicio))} a ${escaparHtml(formatarDataIso(fim))}</p>
-            <table>
-                <thead><tr><th scope="col">Impressora</th><th scope="col">Impressões</th></tr></thead>
-                <tbody>${linhas || '<tr><td colspan="2">Nenhum registro disponível no período.</td></tr>'}</tbody>
-                <tfoot><tr><th>Total geral</th><th>${formatarNumero(total)}</th></tr></tfoot>
-            </table>
-            <p>Dados dos contadores diários de impressão disponíveis no período.</p>
-            ${incluiHoje ? "<p>O dia atual apresenta dados parciais.</p>" : ""}
-        </body>
-        </html>
-    `);
-    janela.document.close();
-    janela.focus();
-    janela.print();
+    const itens = [...totais].map(([id, total]) => ({
+        id,
+        nome: configuracoes.get(id)?.nome || graficosState.rotulosImpressoras.get(id) || id,
+        impressoes_mes: total,
+        token_valor: configuracoes.get(id)?.token_valor ?? null,
+    }));
+    const itensPorId = new Map(itens.map((item) => [item.id, item]));
+    const diasPeriodo = new Map([...dias].filter(([data]) => data >= inicio && data <= fim));
+    const meses = construirMapaHistoricoMensal(diasPeriodo);
+    const linhasCota = [...meses.entries()].sort(([mesA], [mesB]) => mesA.localeCompare(mesB))
+        .map(([mes, valores]) => {
+            const itensMes = [...valores].map(([id, total]) => ({
+                ...itensPorId.get(id),
+                impressoes_mes: total,
+            }));
+            const mesCompleto = inicio <= `${mes}-01`
+                && fim >= obterDataAnterior(obterFimMesExclusivo(mes))
+                && mes < hoje.slice(0, 7);
+            return montarLinhasCotaRelatorio(itensMes, `${formatarMesIso(mes)} · `, mesCompleto);
+        })
+        .join("") || '<tr><td colspan="5" class="empty">Nenhum consumo registrado no período.</td></tr>';
+
+    const parametros = new URLSearchParams({ data_inicio: inicio, data_fim: fim });
+    await imprimirRelatorioImpressoes(janela, {
+        itens,
+        porPeriodo: true,
+        rotuloPeriodo: `${formatarDataIso(inicio)} a ${formatarDataIso(fim)}`,
+        status: fim >= hoje ? "RELATÓRIO PARCIAL" : "PERÍODO SELECIONADO",
+        linhasCota,
+        urlUsuarios: `/api/relatorios/periodo/usuarios?${parametros}`,
+    });
 }
 
 const dialogRelatorio = document.getElementById("dialog-relatorio");
